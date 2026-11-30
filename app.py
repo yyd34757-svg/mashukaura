@@ -2058,7 +2058,7 @@ async def udp_recvfrom(sock, size=65535):
 
 
 # ============================================================
-# 🎮 ANTI-AFK (BR-UDP theke) — sudhu BR match-e; BR_ANTI_AFK=0 dile bondho
+# 🎮 ANTI-AFK (BR-UDP theke) — BR + LW duitotei chole; BR_ANTI_AFK=0 dile bondho
 # ============================================================
 BR_ANTI_AFK = os.environ.get("BR_ANTI_AFK", "1") != "0"
 # BR match-e dhukle SESH porjonto thakte hobe: majh pothe cheye dile server account-ke "match-e ache" dhore
@@ -2259,7 +2259,10 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
                 await asyncio.sleep(1.6)
 
         sharma_task = asyncio.create_task(sharma_worker())
-        if is_br_match and BR_ANTI_AFK:
+        # ✅ EXP FIX: LW-teo Anti-AFK chalu — age sudhu BR-e cholto, LW-te bot
+        # ekdom norto na, guli korto na; server-er chokhe bot match-e thakleo
+        # khelto na, round hoto na, match complete hoto na, tai EXP dito na।
+        if BR_ANTI_AFK:
             afk_task = asyncio.create_task(
                 anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
                                 account_id, ping_stop, match_index)
