@@ -107,7 +107,7 @@ FALLBACK_PASSWORD = ""
 # ═══════════════════════════════════════════════════════════════
 # lwbd.py থেকে নেওয়া: TCP PRELUDE & POST-MATCH HEX CONSTANTS
 # ═══════════════════════════════════════════════════════════════
-SEND_PRELUDE         = False   # True করলে prelude 2814/1d14/0314 পাঠাবে
+SEND_PRELUDE         = True    # ✅ EXP FIX: prelude chalu — asol client TCP connect-er pore 2814/1d14/0314 pathay
 SEND_POST_MATCH_2814 = True    # ✅ EXP TEST: asol client match pawar pore 2814 pathay; age bondho chilo
 
 PRELUDE_2814_HEX = (
@@ -1994,6 +1994,10 @@ async def decode_packet(packet, key, mask=None):
     if mask:
         ru, nr = await layouts_from_mask(mask)
         layouts = [("RUDP", ru), ("nonRUDP", nr)]
+        # ✅ EXP FIX: mask layout-e na mille sob permutation try koro — 65% packet
+        # undecoded thakto, tai bot match-er round/shesh packet dekhte peto na
+        layouts += [("RUDP", list(p)) for p in itertools.permutations([0, 1, 2, 3, 4]) if list(p) != ru]
+        layouts += [("nonRUDP", list(p)) for p in itertools.permutations([0, 1, 3, 4]) if list(p) != nr]
     else:
         layouts = [("RUDP", list(p)) for p in itertools.permutations([0, 1, 2, 3, 4])]
         layouts += [("nonRUDP", list(p)) for p in itertools.permutations([0, 1, 3, 4])]
@@ -2604,6 +2608,13 @@ async def functional_lone_wolf(addrs, starter_packet, account_region, client_ver
                     pass
 
                 bot_state.log(f"[FUNCTIONAL] TCP Gateway Connected for UID: {uid_str} (DNS: {resolved_ip})", "success")
+                # ✅ EXP FIX: lobby prelude (2814/1d14/0314) — asol client TCP connect-er
+                # pore eta pathay; age function-ta thakleo kokhono call hoto na (dead code)
+                try:
+                    _send_prelude_tcp(writer, None, current_key, current_iv)
+                    await asyncio.wait_for(writer.drain(), timeout=3)
+                except Exception:
+                    pass
                 reconnects = 0
                 no_response_count = 0
                 last_start_time = 0.0
