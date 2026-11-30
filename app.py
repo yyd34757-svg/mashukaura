@@ -2073,7 +2073,7 @@ BR_HOLD_MATCH = os.environ.get("BR_HOLD_MATCH", "1") == "1"             # ✅ FI
 LAST_MATCH_NOTE: Dict[str, str] = {}   # dashboard card-e last match-er summary dekhanor jonno
 
 async def anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
-                          account_id, stop_event, match_index):
+                          account_id, stop_event, match_index, game_state=None):
     # ✅ HUMAN-LIKE MOVEMENT & FIRE — ban reduce করতে
     # আগে: সম্পূর্ণ random X/Y/Z, fixed 200ms fire → bot pattern → ban
     # এখন: directional movement (real player-এর মতো), variable fire hold time
@@ -2084,9 +2084,13 @@ async def anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
     dir_x  = random.choice([-1, 1]) * random.uniform(30, 80)
     dir_y  = random.uniform(-20, 20)
     dir_z  = random.choice([-1, 1]) * random.uniform(30, 80)
-    pos_x  = random.randint(-200, 200)
-    pos_y  = random.randint(-30, 30)
-    pos_z  = random.randint(-200, 200)
+    # ✅ GAMEPLAY FIX: random position-e na — (0,0,0) theke shuru (map center),
+    # opponent-er position pele or dike jabe; game_state-e nijer position update hobe
+    pos_x = 0
+    pos_y = 0
+    pos_z = 0
+    if game_state is not None:
+        game_state["me"].update({"x": pos_x, "y": pos_y, "z": pos_z})
     steps_in_dir   = 0
     max_steps       = random.randint(3, 8)   # ৩-৮ step একই direction-এ যাবে
 
@@ -2110,19 +2114,41 @@ async def anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
                 ts = int(time.time() * 1000) & 0xFFFFFFFF
                 action_roll = random.random()
 
-                if action_roll < 0.45:
-                    # ── MOVE: directional (real player-এর মতো)
-                    steps_in_dir += 1
-                    if steps_in_dir >= max_steps:
-                        # direction পরিবর্তন — real player turn করে
-                        dir_x       = random.choice([-1, 1]) * random.uniform(20, 90)
-                        dir_z       = random.choice([-1, 1]) * random.uniform(20, 90)
-                        dir_y       = random.uniform(-15, 15)
-                        steps_in_dir = 0
-                        max_steps    = random.randint(3, 8)
+                # ✅ GAMEPLAY FIX: opponent-er position thakle or dike jao, kache gele beshi guli
+                opp = None
+                opp_dist = None
+                if game_state is not None:
+                    _o = game_state.get("opp") or {}
+                    if _o.get("x") is not None and (time.time() - (_o.get("last_seen") or 0)) < 3.0:
+                        opp = _o
+                        opp_dist = ((_o["x"] - pos_x) ** 2 + (_o["z"] - pos_z) ** 2) ** 0.5
+                if opp is not None and opp_dist is not None and opp_dist < 150 and random.random() < 0.6:
+                    action_roll = random.uniform(0.45, 0.80)  # kache gele fire-er dike bias
 
-                    # Position update — ধীরে ধীরে move (teleport নয়)
-                    speed = random.uniform(0.3, 0.7)
+                if action_roll < 0.45:
+                    # ── MOVE: opponent thakle or dike jao (aim = movement direction),
+                    # na thakle directional random (real player-er moto)
+                    if opp is not None:
+                        _dx = opp["x"] - pos_x
+                        _dz = opp["z"] - pos_z
+                        _d = ((_dx ** 2 + _dz ** 2) ** 0.5) or 1.0
+                        # opponent-er dike, kintu ekdom soja line-e na (jitter — ban-safe)
+                        dir_x = (_dx / _d) * random.uniform(40, 90) + random.uniform(-25, 25)
+                        dir_z = (_dz / _d) * random.uniform(40, 90) + random.uniform(-25, 25)
+                        dir_y = random.uniform(-10, 10)
+                        # kache gele aste jao, dure gele jore jao
+                        speed = random.uniform(0.25, 0.5) if (opp_dist or 999) < 80 else random.uniform(0.6, 1.0)
+                    else:
+                        steps_in_dir += 1
+                        if steps_in_dir >= max_steps:
+                            # direction পরিবর্তন — real player turn করে
+                            dir_x       = random.choice([-1, 1]) * random.uniform(20, 90)
+                            dir_z       = random.choice([-1, 1]) * random.uniform(20, 90)
+                            dir_y       = random.uniform(-15, 15)
+                            steps_in_dir = 0
+                            max_steps    = random.randint(3, 8)
+                        # Position update — ধীরে ধীরে move (teleport নয়)
+                        speed = random.uniform(0.3, 0.7)
                     pos_x = max(-500, min(500, int(pos_x + dir_x * speed)))
                     pos_y = max(-80,  min(80,  int(pos_y + dir_y * speed)))
                     pos_z = max(-500, min(500, int(pos_z + dir_z * speed)))
@@ -2131,6 +2157,8 @@ async def anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
                     pkt  = await build_packet(0x6B, nr, 0, 2001, None, 0, body, udp_key_bytes, encrypted=False)
                     await udp_sendto(sock, pkt, server_addr)
                     moves += 1
+                    if game_state is not None:
+                        game_state["me"].update({"x": pos_x, "y": pos_y, "z": pos_z})
 
                     # Move-এর পর মাঝে মাঝে থামে (real player obstacle দেখে)
                     if random.random() < 0.2:
@@ -2209,6 +2237,19 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
     completed_cleanly = False
     dbg = {"pkts": 0, "undecoded": 0, "cmds": {}, "state": "start", "err": "", "reason": "", "last_report": 0.0}
 
+    # ✅ GAMEPLAY FIX: opponent tracking + bot position — anti_afk_worker-er sathe share
+    # bot age opponent-er position janto na, random jaygay ghurto ar ondho guli korto;
+    # ekhon opponent-er move (cmd 2001) theke or position niye or dike jabe ar guli korbe
+    game_state = {
+        "opp": {"x": None, "y": None, "z": None, "pid": None, "last_seen": 0.0},
+        "me": {"x": 0, "y": 0, "z": 0},
+        "me_pid": 0,
+    }
+    try:
+        game_state["me_pid"] = int(account_id) & 0xFFFFFFFF
+    except Exception:
+        game_state["me_pid"] = 0
+
     def _info(msg: str):
         try:
             bot_state.set_info(uid_str, f"Match #{match_index}: {msg}")
@@ -2269,7 +2310,7 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
         if BR_ANTI_AFK:
             afk_task = asyncio.create_task(
                 anti_afk_worker(sock, resolved_ip, port, udp_key_bytes, match_code,
-                                account_id, ping_stop, match_index)
+                                account_id, ping_stop, match_index, game_state)
             )
         last_activity = time.time()
         MAX_IDLE_BEFORE_HELLO_RESEND = 5.0
@@ -2343,6 +2384,31 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
                     if frame:
                         dbg["cmds"][frame['cmd']] = dbg["cmds"].get(frame['cmd'], 0) + 1
                         ptype = await classify(frame)
+
+                        # ✅ GAMEPLAY FIX: opponent-er move (cmd 2001) theke or position nao
+                        # body = <IIiiiH (pid, ts, x, y, z, flag) — nijer pid hole ignore
+                        if frame['cmd'] == 2001:
+                            try:
+                                _c = frame.get("content") or b""
+                                if len(_c) >= 22:
+                                    _pid, _ts, _ox, _oy, _oz, _fl = struct.unpack("<IIiiiH", _c[:22])
+                                    if _pid != game_state["me_pid"]:
+                                        game_state["opp"].update({"x": _ox, "y": _oy, "z": _oz, "pid": _pid, "last_seen": time.time()})
+                            except Exception:
+                                pass
+
+                        # ✅ GAMEPLAY FIX: server player state sync (144) chaile ekhonkar position pathao
+                        if frame['cmd'] == 144:
+                            try:
+                                _nr144 = (await layouts_from_mask(match_code))[1]
+                                _ts144 = int(time.time() * 1000) & 0xFFFFFFFF
+                                _mx = int(game_state["me"]["x"]); _my = int(game_state["me"]["y"]); _mz = int(game_state["me"]["z"])
+                                _b144 = struct.pack("<IIiiiH", game_state["me_pid"], _ts144, _mx, _my, _mz, 1)
+                                _p144 = await build_packet(0x6B, _nr144, 0, 2001, None, 0, _b144, udp_key_bytes, encrypted=False)
+                                await udp_sendto(sock, _p144, server_addr)
+                            except Exception:
+                                pass
+                            continue
 
                         if frame['cmd'] in [103, 107]:
                             bot_state.log(f"[MATCH #{match_index}] Completed (cmd {frame['cmd']})", "success")
