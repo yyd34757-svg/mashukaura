@@ -3819,6 +3819,43 @@ async def _periodic_mode_sync():
         await asyncio.sleep(30)
 
 
+def _install_register_mode_fix():
+    """✅ FIX — notun account add korlei BR EVO-te chole jeto: dashboard-er
+    register_account() AUTO mode-e accounts dict-e thik mode (Lvl2->BR, baki
+    ->LONE_WOLF) likhto, kintu worker-er match_types-e set korto na — tai
+    get_match_type() default 'BR_EVO' dito, ar worker prothome BR EVO khelto
+    (30s-er sync thik korar aage porjonto). Ekhon register_account-ke wrap
+    kore add howar shathe shathe thik mode set kora hoy, tai notun account
+    ar BR EVO-te shuru hobe na."""
+    cls = type(bot_state)
+    if getattr(cls.register_account, "_mashukaura_mode_fixed", False):
+        return
+    orig_register = cls.register_account
+
+    def _register_with_mode(self, *args, **kwargs):
+        result = orig_register(self, *args, **kwargs)
+        try:
+            # Level/mode rule ekhuni apply koro (30s sync-er opekkha na kore)
+            _apply_mode_sync()
+            uid = ""
+            if args:
+                uid = str(args[0])
+            elif "uid" in kwargs:
+                uid = str(kwargs["uid"])
+            # Sync je account skip kore (3 lvl-er niche, manual mode), tar
+            # worker mode-ও dict-er mode-er sathe miliye ney.
+            if uid and uid in bot_state.accounts:
+                want = bot_state.accounts[uid].get("match_type")
+                if want and bot_state.get_match_type(uid) != want:
+                    bot_state.set_match_type(uid, want)
+        except Exception:
+            pass
+        return result
+
+    _register_with_mode._mashukaura_mode_fixed = True
+    cls.register_account = _register_with_mode
+
+
 _bg_tasks: list = []
 
 
@@ -3854,6 +3891,8 @@ async def main():
     _bg_tasks.append(asyncio.create_task(_periodic_device_saver()))
     # ✅ FIX: mode auto-switch — 3 lvl hole je mode-i select thakuk, Lone Wolf
     _bg_tasks.append(asyncio.create_task(_periodic_mode_sync()))
+    # ✅ FIX: notun account add howar shathe shathe thik mode (BR EVO-te na)
+    _install_register_mode_fix()
 
     # ✅ FIX: Auto-free port if already in use (kills old stuck process)
     try:
