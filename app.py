@@ -81,14 +81,17 @@ MAX_MATCH_DURATION = 700
 MATCH_IDLE_TIMEOUT = float(os.environ.get("MATCH_IDLE_TIMEOUT", "18.0"))
 # ↑ 22s → 16s: idle match দ্রুত ছেড়ে পরেরটা শুরু করবে
 
-# ✅ BAN-SAFE: Quick finish time বাড়ানো
-# আগে 75s (±12s jitter = 63-87s) → real LW match 90-150s হয়
-# 75s-এ disconnect করলে server বুঝে যায় এটা bot
+# ✅ FIX — EXP বাড়ে না: LW match "quick finish"-এ 180s পরে disconnect করত,
+# কিন্তু server EXP দেয় match natural শেষে (death/end packet cmd 103/107)।
+# Bot না লড়ায় round timeout-এ match লম্বা হয়, 180s-এ match শেষ হওয়ার আগেই
+# bot বেরিয়ে যেত — তাই server EXP credit করত না (MATCHES বাড়ত, EXP 0)।
+# BR-এ আগেই quick finish বন্ধ ছিল (একই কারণে)। এখন LW-তেও বন্ধ:
+# match natural শেষ (cmd 103/107), idle বা max duration পর্যন্ত থাকবে।
+# QUICK_FINISH_SECONDS=0 মানে quick finish off। Env দিয়ে আবার চালু করা যায়।
 try:
-    QUICK_FINISH_SECONDS = float(os.environ.get("QUICK_FINISH_SECONDS", "180"))
-    # ↑ 110→98s: jitter -8,+12 দিয়ে minimum 90s safe রাখা হয়েছে (98-8=90)
+    QUICK_FINISH_SECONDS = float(os.environ.get("QUICK_FINISH_SECONDS", "0"))
 except Exception:
-    QUICK_FINISH_SECONDS = 180.0
+    QUICK_FINISH_SECONDS = 0.0
 # EXP koto second por por server theke refresh hobe (default 30, ager 90 chilo)
 try:
     EXP_REFRESH_SECONDS = max(15.0, float(os.environ.get("EXP_REFRESH_SECONDS", "45")))
