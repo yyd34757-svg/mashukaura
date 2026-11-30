@@ -1,0 +1,20 @@
+# Render Blueprint — deploys this bot as a web service.
+# Dashboard binds 0.0.0.0:$PORT (Render sets $PORT), start: python app.py
+# NOTE: dashboard_server.pyc is compiled for CPython 3.13 — keep PYTHON_VERSION on 3.13.x
+services:
+  - type: web
+    name: mashukaura
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.4
+      - key: FF_REGION
+        value: IND
+      - key: DASHBOARD_KEY
+        sync: false
+      - key: ADMIN_KEY
+        sync: false
+      - key: USER_KEY
+        sync: false

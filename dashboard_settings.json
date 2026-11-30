@@ -1,0 +1,8 @@
+{
+  "user_add_limit": 0,
+  "exp_limit": 0,
+  "level_limit": 21,
+  "auto_restart_enabled": false,
+  "auto_restart_interval_hours": 1.5,
+  "auto_restart_break_minutes": 10
+}
