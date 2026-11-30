@@ -81,17 +81,15 @@ MAX_MATCH_DURATION = 700
 MATCH_IDLE_TIMEOUT = float(os.environ.get("MATCH_IDLE_TIMEOUT", "18.0"))
 # ↑ 22s → 16s: idle match দ্রুত ছেড়ে পরেরটা শুরু করবে
 
-# ✅ FIX — EXP বাড়ে না: LW match "quick finish"-এ 180s পরে disconnect করত,
-# কিন্তু server EXP দেয় match natural শেষে (death/end packet cmd 103/107)।
-# Bot না লড়ায় round timeout-এ match লম্বা হয়, 180s-এ match শেষ হওয়ার আগেই
-# bot বেরিয়ে যেত — তাই server EXP credit করত না (MATCHES বাড়ত, EXP 0)।
-# BR-এ আগেই quick finish বন্ধ ছিল (একই কারণে)। এখন LW-তেও বন্ধ:
-# match natural শেষ (cmd 103/107), idle বা max duration পর্যন্ত থাকবে।
-# QUICK_FINISH_SECONDS=0 মানে quick finish off। Env দিয়ে আবার চালু করা যায়।
+# ✅ REVERT — natural shesh-eo EXP ashe nai, ar protita match 700s purno
+# cholto (natural end cmd 103/107 kokhono ashe na) + khujte/refresh-e
+# somoy — sob miliye 1 match-e 20-30 min lagto. LW chhoto map, match
+# 90-150s-er hoy; tai quick finish ferot: 180s-e match shesh hobe.
+# EXP-er asol karon ekhono khujte hobe (porer sondeho: 2814 packet)।
 try:
-    QUICK_FINISH_SECONDS = float(os.environ.get("QUICK_FINISH_SECONDS", "0"))
+    QUICK_FINISH_SECONDS = float(os.environ.get("QUICK_FINISH_SECONDS", "180"))
 except Exception:
-    QUICK_FINISH_SECONDS = 0.0
+    QUICK_FINISH_SECONDS = 180.0
 # EXP koto second por por server theke refresh hobe (default 30, ager 90 chilo)
 try:
     EXP_REFRESH_SECONDS = max(15.0, float(os.environ.get("EXP_REFRESH_SECONDS", "45")))
@@ -110,7 +108,7 @@ FALLBACK_PASSWORD = ""
 # lwbd.py থেকে নেওয়া: TCP PRELUDE & POST-MATCH HEX CONSTANTS
 # ═══════════════════════════════════════════════════════════════
 SEND_PRELUDE         = False   # True করলে prelude 2814/1d14/0314 পাঠাবে
-SEND_POST_MATCH_2814 = False   # True করলে match পাওয়ার পরে 2814 পাঠাবে
+SEND_POST_MATCH_2814 = True    # ✅ EXP TEST: asol client match pawar pore 2814 pathay; age bondho chilo
 
 PRELUDE_2814_HEX = (
     "080b12dd040ada04b14282da80afada27527bc1a2ab92aa6e8dcc967cee8f531d3e4680538d19808d38c24e928bebbe4cbf26caf3d78d0cb6cc7b8dcb228e586cb4044f0a3202bcef358b69fe7ac41627f6de6c17a6bdcc57c794b453d1eafae4b9483acd22322a9ae95ec4df7e074f4b00ea8485a6853c2dc7ce039f4d4c8efa0e151d28fd219b9ebd7828e217aafd46b42d82ff4b6f393662f6e25a204404e"
@@ -2305,7 +2303,9 @@ async def play_game(server_ip_port, thunder, sharma, udp_key, match_code,
             _report()
             if time.time() - match_start_time > (BR_MATCH_DURATION if is_br_match else MAX_MATCH_DURATION):
                 dbg["reason"] = "max duration"
-                if is_br_match and dbg.get("thunder_t"):
+                # ✅ FIX: LW-teo max duration-e match count hobe (BR-er moto) —
+                # age LW-te clean=False thakto, tai match count-o barto na, EXP refresh-o hoto na
+                if dbg.get("thunder_t"):
                     completed_cleanly = True
                 break
             # ✅ FIX: BR-তে quick_finish বন্ধ — EXP পেতে death/end packet (cmd 103/107) পর্যন্ত অপেক্ষা করতে হবে।
